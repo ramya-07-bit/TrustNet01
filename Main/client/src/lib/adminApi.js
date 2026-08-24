@@ -1,7 +1,5 @@
-// Calls the real backend Admin module (src/routes/admin.routes.js). The
-// backend only implements verification review -- there is no user-suspend,
-// startup-moderation, content-moderation, broadcast, or audit-log endpoint,
-// so this module intentionally does not expose those.
+// Calls the real backend Admin module (src/routes/admin.routes.js).
+// Exposes the existing real backend capabilities for platform verification review and startup moderation.
 import { apiClient } from './apiClient';
 
 export async function getAdminMe() {
@@ -22,4 +20,19 @@ export async function approveVerification(userId) {
 
 export async function rejectVerification(userId, reason) {
   return apiClient.post(`/admin/verifications/${userId}/reject`, reason ? { reason } : undefined);
+}
+
+export async function listAdminStartups(options = {}) {
+  return apiClient.get('/admin/startups', options);
+}
+
+export async function suspendStartup(startupId, reason) {
+  return apiClient.post(
+    `/admin/startups/${startupId}/suspend`,
+    reason ? { reason } : undefined
+  );
+}
+
+export async function restoreStartup(startupId) {
+  return apiClient.post(`/admin/startups/${startupId}/restore`);
 }

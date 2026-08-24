@@ -112,6 +112,36 @@ export const AdminDashboardPage = () => {
     loadVerifications();
   }, [loadVerifications]);
 
+  const [startupsList, setStartupsList] = useState([]);
+  const [startupsLoading, setStartupsLoading] = useState(true);
+  const [startupsError, setStartupsError] = useState('');
+  const [actioningStartupId, setActioningStartupId] = useState(null);
+
+  const loadStartups = useCallback(async () => {
+    setStartupsLoading(true);
+    setStartupsError('');
+    try {
+      const data = await adminApi.listAdminStartups({
+        filter: {
+          isSuspended: { $in: [true, false] },
+          status: { $in: ['draft', 'active', 'hidden', 'closed'] },
+          isPublic: { $in: [true, false] }
+        }
+      });
+      setStartupsList(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setStartupsError(err.message || 'Failed to load startup list.');
+    } finally {
+      setStartupsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'management' && managementSubTab === 'startups') {
+      loadStartups();
+    }
+  }, [activeSection, managementSubTab, loadStartups]);
+
   const [reportsList, setReportsList] = useState([
     { id: 'rep_1', reporter: 'Alex Morgan', reported: 'Spam Pitch Bot', reason: 'Unsolicited mass DM pitches', date: 'Today' },
     { id: 'rep_2', reporter: 'Sarah Chen', reported: 'Fake Deck Listing', reason: 'Copyrighted pitch slides', date: 'Yesterday' }
@@ -155,6 +185,33 @@ export const AdminDashboardPage = () => {
       }
       return u;
     }));
+  };
+
+  const handleSuspendStartup = async (startupId, name) => {
+    const reason = window.prompt(`Reason for suspending ${name} (optional):`) || '';
+    setActioningStartupId(startupId);
+    try {
+      await adminApi.suspendStartup(startupId, reason);
+      showToast('Startup Suspended', `${name} has been suspended.`, 'info');
+      await loadStartups();
+    } catch (err) {
+      showToast('Suspension Failed', err.message || 'Could not suspend this startup.', 'error');
+    } finally {
+      setActioningStartupId(null);
+    }
+  };
+
+  const handleRestoreStartup = async (startupId, name) => {
+    setActioningStartupId(startupId);
+    try {
+      await adminApi.restoreStartup(startupId);
+      showToast('Startup Restored', `${name} has been restored.`, 'success');
+      await loadStartups();
+    } catch (err) {
+      showToast('Restore Failed', err.message || 'Could not restore this startup.', 'error');
+    } finally {
+      setActioningStartupId(null);
+    }
   };
 
   const handleBroadcastNotification = (e) => {
@@ -342,12 +399,85 @@ export const AdminDashboardPage = () => {
 
           {/* STARTUPS SUB-TAB */}
           {managementSubTab === 'startups' && (
-            <Card className="p-6 border-slate-200/80 space-y-4">
-              <h3 className="text-lg font-bold text-slate-900">Startup Moderation & Cap Table Audit</h3>
-              <p className="text-xs text-slate-500">Audit published pitch decks and funding targets.</p>
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-700">
-                1,240 verified startups indexed in database. 0 pending flag reports.
+            <Card className="p-6 border-slate-200/80 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Startup Moderation & Cap Table Audit</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Audit published pitch decks and funding targets.</p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <Button variant="outline" size="sm" onClick={loadStartups} disabled={startupsLoading}>
+                    <RefreshCw className={`w-3.5 h-3.5 ${startupsLoading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  </Button>
+                </div>
               </div>
+
+              {startupsLoading && (
+                <div className="p-6 text-center text-xs text-slate-500">Loading startups...</div>
+              )}
+
+              {!startupsLoading && startupsError && (
+                <div className="p-4 bg-rose-50 text-rose-600 rounded-xl border border-rose-200 text-xs font-medium">
+                  {startupsError}
+                </div>
+              )}
+
+              {!startupsLoading && !startupsError && startupsList.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">No startups registered.</div>
+              )}
+
+              {!startupsLoading && !startupsError && startupsList.length > 0 && (
+                <div className="divide-y divide-slate-100">
+                  {startupsList.map((startup) => (
+                    <div key={startup._id || startup.id} className="py-4 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        {startup.logoUrl ? (
+                          <img src={startup.logoUrl} alt={startup.name} className="w-10 h-10 rounded-xl object-cover border border-slate-200" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center font-bold text-slate-700 text-xs">
+                            {startup.name?.charAt(0)}
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="text-xs font-bold text-slate-900">{startup.name}</h4>
+                            {startup.isFeatured && <Badge variant="emerald" size="sm">Featured</Badge>}
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            {startup.category || 'No category'} • Founder ID: {startup.founder || 'Unknown'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <Badge variant={startup.isSuspended ? 'rose' : 'emerald'}>
+                          {startup.isSuspended ? 'Suspended' : 'Active'}
+                        </Badge>
+                        {startup.isSuspended ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={actioningStartupId === (startup._id || startup.id)}
+                            onClick={() => handleRestoreStartup(startup._id || startup.id, startup.name)}
+                          >
+                            Restore
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            isLoading={actioningStartupId === (startup._id || startup.id)}
+                            onClick={() => handleSuspendStartup(startup._id || startup.id, startup.name)}
+                          >
+                            Suspend
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           )}
 
